@@ -7,12 +7,16 @@ Unit tests for mcpgateway.utils.ssl_context_cache.
 """
 
 # Standard
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import hashlib
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 # Third-Party
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
 import pytest
 
 # First-Party
@@ -28,6 +32,40 @@ def _fake_pem_key(body: str = "FAKE") -> str:
 def setup_function() -> None:
     # Ensure no cross-test pollution (module uses a global cache).
     ssl_context_cache.clear_ssl_context_cache()
+
+
+@pytest.fixture
+def real_ca():
+    """Issue a self-signed CA certificate that OpenSSL can load."""
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Unit Test CA")])
+    now = datetime.now(timezone.utc)
+    return (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - timedelta(minutes=1))
+        .not_valid_after(now + timedelta(days=1))
+        .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+        .sign(key, hashes.SHA256())
+    )
+
+
+@pytest.mark.parametrize("encoding", [serialization.Encoding.PEM, serialization.Encoding.DER], ids=["pem", "der"])
+def test_get_cached_ssl_context_loads_bytes_ca_on_cold_cache(real_ca, encoding) -> None:
+    """Load a CA given as PEM bytes or DER bytes without a prior str entry in the cache (#7774)."""
+    ctx = ssl_context_cache.get_cached_ssl_context(real_ca.public_bytes(encoding))
+
+    assert ((("commonName", "Unit Test CA"),),) in [cert["subject"] for cert in ctx.get_ca_certs()]
+
+
+def test_get_cached_ssl_context_pem_bytes_and_str_share_entry(real_ca) -> None:
+    """Return the same context for one PEM CA, whichever type arrives first."""
+    pem = real_ca.public_bytes(serialization.Encoding.PEM)
+
+    assert ssl_context_cache.get_cached_ssl_context(pem) is ssl_context_cache.get_cached_ssl_context(pem.decode())
 
 
 def test_get_cached_ssl_context_caches_by_sha_for_str_and_bytes() -> None:

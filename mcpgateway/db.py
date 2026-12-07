@@ -4799,7 +4799,7 @@ class Gateway(Base):
     remove_headers: Mapped[Optional[List[str]]] = mapped_column(JSON, nullable=True, default=None)  # Header names stripped from upstream connection
 
     # CA certificate
-    ca_certificate: Mapped[Optional[bytes]] = mapped_column(Text, nullable=True)
+    ca_certificate: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     ca_certificate_sig: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     signing_algorithm: Mapped[Optional[str]] = mapped_column(String(20), nullable=True, default="ed25519")  # e.g., "sha256"
 

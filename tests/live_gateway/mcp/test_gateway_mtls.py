@@ -14,6 +14,7 @@ import json
 from pathlib import Path
 import ssl
 import threading
+import time
 from typing import Any
 
 # Third-Party
@@ -231,6 +232,35 @@ def test_handshake_accepts_signed_gateway_ca(isolated_gateway, gateway_environme
     assert handshake.status_code == 200, handshake.text
     assert handshake.json()["success"], handshake.text
     assert handshake.json()["credentialSource"] == "stored"
+
+
+@pytest.mark.parametrize("isolated_gateway", [{"SSL_CONTEXT_CACHE_TTL": "1", "HEALTH_CHECK_INTERVAL": "3600"}], indirect=True)
+@pytest.mark.parametrize("gateway_environment", [False], indirect=True)
+def test_manual_refresh_uses_gateway_ca_after_cache_expiry(isolated_gateway, gateway_environment, upstream, certificates, ca_signing_key):
+    """Refresh tools through the gateway CA when no SSL context for that CA is cached."""
+    client, _, _, _ = isolated_gateway
+    url, _ = upstream
+    ca, _, _, cert, key = certificates
+    ca_pem = ca.read_text().strip()
+    response = client.post(
+        "/gateways",
+        json={
+            "name": "refresh-ca",
+            "url": url,
+            "transport": "STREAMABLEHTTP",
+            "ca_certificate": ca_pem,
+            "ca_certificate_sig": ca_signing_key.sign(ca_pem.encode()).hex(),
+            "client_cert": cert.read_text(),
+            "client_key": key.read_text(),
+        },
+    )
+    assert response.status_code in (200, 201), response.text
+    gateway_id = response.json()["id"]
+    wait_for_gateway_tools(client, gateway_id)
+    time.sleep(2)  # outlive SSL_CONTEXT_CACHE_TTL so the refresh builds a new SSL context
+    refresh = client.post(f"/gateways/{gateway_id}/tools/refresh")
+    assert refresh.status_code == 200, refresh.text
+    assert refresh.json()["success"], refresh.text
 
 
 @pytest.mark.parametrize("gateway_environment", [False], indirect=True)

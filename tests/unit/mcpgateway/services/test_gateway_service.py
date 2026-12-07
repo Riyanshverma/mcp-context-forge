@@ -9596,7 +9596,7 @@ class TestInitializeGateway:
         await gateway_service._initialize_gateway(
             url="https://example.com",
             transport="SSE",
-            ca_certificate=b"CA_PEM",
+            ca_certificate="CA_PEM",
             client_cert="/path/cert.pem",
             client_key="my-key",
         )
@@ -9611,7 +9611,7 @@ class TestInitializeGateway:
         await gateway_service._initialize_gateway(
             url="https://example.com",
             transport="StreamableHTTP",
-            ca_certificate=b"CA_PEM",
+            ca_certificate="CA_PEM",
             client_cert="/path/cert.pem",
             client_key="my-key",
         )
@@ -9798,6 +9798,31 @@ class TestRefreshGatewayToolsResourcesPrompts:
         assert result["success"] is False
         call_args = gateway_service._initialize_gateway.call_args
         assert call_args.kwargs["url"] == "http://example.com"
+
+    @pytest.mark.asyncio
+    async def test_refresh_passes_ca_certificate_as_stored_str(self, gateway_service, monkeypatch):
+        """_refresh_gateway_tools_resources_prompts passes the stored PEM CA as str, not bytes (#7774)."""
+        ca_pem = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"
+        gw = SimpleNamespace(
+            id="gw-ca",
+            name="refresh-ca-gw",
+            url="https://example.com",
+            transport="STREAMABLEHTTP",
+            auth_type=None,
+            auth_value=None,
+            oauth_config=None,
+            ca_certificate=ca_pem,
+            auth_query_params=None,
+            enabled=True,
+            reachable=True,
+        )
+
+        gateway_service._initialize_gateway = AsyncMock(return_value=({}, [], [], [], [], None))
+        monkeypatch.setattr("mcpgateway.services.gateway_service.fresh_db_session", MagicMock())
+
+        await gateway_service._refresh_gateway_tools_resources_prompts("gw-ca", created_via="manual_refresh", gateway=gw)
+
+        assert gateway_service._initialize_gateway.call_args.kwargs["ca_certificate"] == ca_pem
 
 
 # ---------------------------------------------------------------------------

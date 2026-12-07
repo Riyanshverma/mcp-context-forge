@@ -167,6 +167,10 @@ def get_cached_ssl_context(
         SSL contexts are cached by the SHA256 hash of the certificate to
         avoid repeated expensive SSL setup operations.
     """
+    # load_verify_locations reads bytes cadata as DER, so PEM must reach it as str.
+    if isinstance(ca_certificate, bytes) and b"-----BEGIN" in ca_certificate:
+        ca_certificate = ca_certificate.decode("ascii")
+
     # Ensure CA certificate is normalized to bytes for hash calculation
     if ca_certificate is None:
         ca_cert_bytes = b""
